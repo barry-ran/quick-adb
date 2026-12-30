@@ -24,7 +24,9 @@
 #include <arpa/inet.h>
 #endif
 
+#include <atomic>
 #include <memory>
+#include <sstream>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -136,10 +138,10 @@ std::optional<discovery::Config> GetConfigForAllInterfaces() {
     auto interface_infos = GetNetworkInterfaces();
 
     discovery::Config config;
-    for (const auto interface : interface_infos) {
-        if (interface.GetIpAddressV4() || interface.GetIpAddressV6()) {
-            config.network_info.push_back({interface});
-            LOG(VERBOSE) << "Listening on interface [" << interface << "]";
+    for (const auto& iface : interface_infos) {
+        if (iface.GetIpAddressV4() || iface.GetIpAddressV6()) {
+            config.network_info.push_back({iface});
+            LOG(VERBOSE) << "Listening on interface [" << iface << "]";
         }
     }
 
@@ -178,15 +180,20 @@ void StartDiscovery() {
                         r->StopDiscovery();
                     }
                 }
+                g_state->receivers.clear();
+#ifndef ADB_OPENSCREEN_ONLY
                 g_using_bonjour = true;
+#endif
                 break;
             }
         }
 
+#ifndef ADB_OPENSCREEN_ONLY
         if (g_using_bonjour) {
             LOG(INFO) << "Fallback to MdnsResponder client for discovery";
             g_adb_mdnsresponder_funcs = StartMdnsResponderDiscovery();
         }
+#endif
     });
 }
 
@@ -231,6 +238,10 @@ void mdns_cleanup() {
 }
 
 void init_mdns_transport_discovery(void) {
+#ifdef ADB_OPENSCREEN_ONLY
+    // Standalone builds embed OpenScreen and do not require a system Bonjour daemon.
+    StartDiscovery();
+#else
     // TODO(joshuaduong): Use openscreen discovery by default for all platforms.
     const char* mdns_osp = getenv("ADB_MDNS_OPENSCREEN");
     if (mdns_osp && strcmp(mdns_osp, "1") == 0) {
@@ -241,6 +252,7 @@ void init_mdns_transport_discovery(void) {
         g_using_bonjour = true;
         g_adb_mdnsresponder_funcs = StartMdnsResponderDiscovery();
     }
+#endif
 }
 
 bool adb_secure_connect_by_service_name(const std::string& instance_name) {
@@ -273,6 +285,12 @@ std::string mdns_check() {
         return g_adb_mdnsresponder_funcs.mdns_check();
     }
 
+    if (g_state->reporting_client->GotFatalError()) {
+        return "ERROR: mdns discovery failed";
+    }
+    if (g_state->receivers.empty()) {
+        return "ERROR: mdns discovery not ready";
+    }
     return "mdns daemon version [Openscreen discovery 0.0.0]";
 }
 

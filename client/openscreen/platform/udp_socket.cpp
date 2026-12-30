@@ -269,7 +269,7 @@ class AdbUdpSocket : public UdpSocket {
         }
 
         // TODO: remove once osp-discovery calls Bind() after SetMulticastOutboundInterface().
-        *mdns_ifindex_ = ifindex;
+        mdns_ifindex_ = ifindex;
 
         LOG(INFO) << "SetMulticastOutboundInterface for index=" << ifindex;
         switch (local_endpoint_.address.version()) {
@@ -499,6 +499,13 @@ class AdbUdpSocket : public UdpSocket {
             LOG(WARNING) << "Failed to set SO_REUSEADDR";
             return;
         }
+
+#ifdef __APPLE__
+        // Share the multicast port with macOS mDNSResponder.
+        if (adb_setsockopt(fd_, SOL_SOCKET, SO_REUSEPORT, &reuse_addr, sizeof(reuse_addr)) == -1) {
+            PLOG(WARNING) << "Failed to set SO_REUSEPORT";
+        }
+#endif
 
         switch (local_endpoint_.address.version()) {
             case UdpSocket::Version::kV4: {

@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(quick-adb C CXX)
 
-foreach(v VENDOR ADB_BUILD LIBUSB_PREFIX PROTOBUF PROTOC BROTLI_SRC LZ4_SRC ZSTD_SRC)
+foreach(v VENDOR ADB_BUILD LIBUSB_PREFIX OPENSCREEN PROTOBUF PROTOC BROTLI_SRC LZ4_SRC ZSTD_SRC)
 	if(NOT ${v})
 		message(FATAL_ERROR "set -D${v}")
 	endif()
@@ -253,6 +253,7 @@ target_include_directories(libadb PUBLIC
 	${V}/libziparchive/include
 	${LIBUSB_PREFIX}/include)
 target_link_libraries(libadb PUBLIC fmt::fmt adb_proto brotli lz4 zstd)
+include(openscreen.cmake)
 
 add_library(libadb_crypto_defaults STATIC
 	${V}/adb/crypto/key.cpp

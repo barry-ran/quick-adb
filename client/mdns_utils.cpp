@@ -16,6 +16,9 @@
 
 #include "client/mdns_utils.h"
 
+#include <array>
+
+#include <android-base/logging.h>
 #include <android-base/strings.h>
 
 namespace mdns {

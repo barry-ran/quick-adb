@@ -1,0 +1,43 @@
+适配 AOSP platform-tools-34.0.4 的独立构建。与原 Android.bp 的
+-fno-exceptions 路径保持相同的 Task 类型，避免不同标准库和编译单元
+对 noexcept 函数签名的特化差异。补齐 GCC 所需的标准头文件。
+
+--- a/platform/api/task_runner.h
++++ b/platform/api/task_runner.h
+@@ -23,11 +23,5 @@
+ class TaskRunner {
+  public:
+-// Seem to get an error using clang when compiling with -fno-exceptions:
+-//   error: implicit instantiation of undefined template 'std::__1::packaged_task<void () noexcept>'
+-#if __has_feature(cxx_exceptions)
+-  using Task = std::packaged_task<void() noexcept>;
+-#else
+   using Task = std::packaged_task<void()>;
+-#endif
+
+   virtual ~TaskRunner() = default;
+--- a/platform/base/error.h
++++ b/platform/base/error.h
+@@ -7,4 +7,5 @@
+
+ #include <cassert>
++#include <cstdint>
+ #include <ostream>
+ #include <string>
+--- a/platform/impl/network_interface.cc
++++ b/platform/impl/network_interface.cc
+@@ -4,4 +4,6 @@
+
+ #include "platform/impl/network_interface.h"
++
++#include <algorithm>
+
+ namespace openscreen {
+--- a/platform/impl/network_interface_win.cc
++++ b/platform/impl/network_interface_win.cc
+@@ -5,4 +5,5 @@
+ #include "platform/impl/network_interface.h"
+
++#include <cstring>
+ #include <winsock2.h>
+ #include <ws2tcpip.h>

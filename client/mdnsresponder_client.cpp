@@ -24,6 +24,10 @@
 #include <arpa/inet.h>
 #endif
 
+#include <algorithm>
+#include <climits>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -66,6 +70,16 @@ void pump_service_ref(int /*fd*/, unsigned ev, void* data) {
     if (ev & FDE_READ) DNSServiceProcessResult(*ref);
 }
 
+void release_service_ref(fdevent* event, DNSServiceRef ref) {
+#if defined(__APPLE__)
+    // Bonjour owns the socket and closes it in DNSServiceRefDeallocate.
+    fdevent_release(event).release();
+#else
+    fdevent_destroy(event);
+#endif
+    DNSServiceRefDeallocate(ref);
+}
+
 class AsyncServiceRef {
   public:
     bool Initialized() const { return initialized_; }
@@ -77,9 +91,8 @@ class AsyncServiceRef {
 
         // Order matters here! Must destroy the fdevent first since it has a
         // reference to |sdref_|.
-        fdevent_destroy(fde_);
         D("DNSServiceRefDeallocate(sdref=%p)", sdref_);
-        DNSServiceRefDeallocate(sdref_);
+        release_service_ref(fde_, sdref_);
         initialized_ = false;
     }
 
@@ -446,12 +459,15 @@ int ParseVersionFromTxtRecord(uint16_t txt_len, const unsigned char* txt_record)
     // terminating NULL byte at the end).
     // """
 
-    // Let's trust the TXT record's length byte
-    // Worst case, it wastes 255 bytes
-    std::vector<char> record_str(txt_len + 1, '\0');
+    // Only the first length-prefixed TXT entry contains the service version.
+    const size_t entry_size = txt_record[0];
+    if (entry_size >= txt_len) {
+        return -1;
+    }
+    std::vector<char> record_str(entry_size + 1, '\0');
     char* str = record_str.data();
 
-    memcpy(str, txt_record + 1 /* skip the length byte */, txt_len);
+    memcpy(str, txt_record + 1, entry_size);
 
     // Check if it's the version key
     static const char* version_key = "v=";
@@ -513,11 +529,15 @@ void DNSSD_API on_service_browsed(DNSServiceRef sdref, DNSServiceFlags flags,
                                   const char* service_name, const char* regtype, const char* domain,
                                   void* /*context*/) {
     if (error_code != kDNSServiceErr_NoError) {
-        D("Got error %d during mDNS browse.", error_code);
-        DNSServiceRefDeallocate(sdref);
-        auto service_index = adb_DNSServiceIndexByName(regtype);
-        if (service_index) {
-            fdevent_destroy(g_service_ref_fdes[*service_index]);
+        LOG(WARNING) << "Bonjour browse failed: " << error_code;
+        // On errors the callback does not guarantee a valid regtype.
+        for (int i = 0; i < kNumADBDNSServices; ++i) {
+            if (g_service_refs[i] == sdref) {
+                release_service_ref(g_service_ref_fdes[i], sdref);
+                g_service_refs[i] = nullptr;
+                g_service_ref_fdes[i] = nullptr;
+                break;
+            }
         }
         return;
     }
@@ -537,13 +557,22 @@ void DNSSD_API on_service_browsed(DNSServiceRef sdref, DNSServiceFlags flags,
 }
 
 void init_mdns_transport_discovery_thread(void) {
+    uint32_t interface_index = kDNSServiceInterfaceIndexAny;
+#if defined(__APPLE__)
+    // Restrict discovery to this Mac when testing with local-only DNS-SD registrations.
+    const char* local_only = std::getenv("ADB_MDNS_LOCAL_ONLY");
+    if (local_only && std::strcmp(local_only, "1") == 0) {
+        interface_index = kDNSServiceInterfaceIndexLocalOnly;
+    }
+#endif
     int error_codes[kNumADBDNSServices];
     for (int i = 0; i < kNumADBDNSServices; ++i) {
-        error_codes[i] = DNSServiceBrowse(&g_service_refs[i], 0, 0, kADBDNSServices[i], nullptr,
-                                          on_service_browsed, nullptr);
+        error_codes[i] = DNSServiceBrowse(&g_service_refs[i], 0, interface_index,
+                                          kADBDNSServices[i], nullptr, on_service_browsed, nullptr);
 
         if (error_codes[i] != kDNSServiceErr_NoError) {
-            D("Got %d browsing for mDNS service %s.", error_codes[i], kADBDNSServices[i]);
+            LOG(WARNING) << "Bonjour browse failed for " << kADBDNSServices[i] << ": "
+                         << error_codes[i];
         } else {
             fdevent_run_on_looper([i]() {
                 g_service_ref_fdes[i] = fdevent_create(adb_DNSServiceRefSockFD(g_service_refs[i]),

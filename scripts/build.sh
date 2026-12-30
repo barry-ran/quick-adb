@@ -269,7 +269,13 @@ cmake_build() {
 		echo "build.sh: configuring $src failed; the log is $bld.log" >&2
 		exit 1
 	}
-	cmake --build "$bld" --parallel "$jobs" >>"$bld.log" 2>&1 || {
+	# 并行任务中保留彼此独立的编译错误，减少跨平台诊断所需的重跑次数。
+	set --
+	if [ "$generator" = Ninja ]; then
+		set -- -- -k 0
+	fi
+	cmake --build "$bld" --parallel "$jobs" "$@" >>"$bld.log" 2>&1 || {
+		grep -E 'error:|undefined reference|undefined symbol' "$bld.log" | head -40 >&2
 		tail -60 "$bld.log" >&2
 		echo "build.sh: building $src failed; the log is $bld.log" >&2
 		exit 1
@@ -303,7 +309,7 @@ fi
 cmake --install "$work/protobuf-build" >/dev/null
 
 echo "Building adb $ANDROID_TOOLS_VERSION for $what"
-set -- -DADB_BUILD="$build" -DLIBUSB_PREFIX="$work/libusb" \
+set -- -DADB_BUILD="$build" -DLIBUSB_PREFIX="$work/libusb" -DOPENSCREEN="$stage/openscreen" \
 	-DVENDOR="$tree/vendor" -DADB_VERSION="$ANDROID_TOOLS_VERSION" \
 	-DPROTOBUF="$work/protobuf" -DPROTOC="$protoc" \
 	-DBROTLI_SRC="$work/brotli-$BROTLI_VERSION" -DLZ4_SRC="$work/lz4-$LZ4_VERSION" \
@@ -384,6 +390,8 @@ v=$tree/vendor
 		echo "AdbWinApi.dll and AdbWinUsbApi.dll are AOSP's, from platform/development at platform-tools-34.0.4 (host/windows/prebuilt/usb), under the Apache License 2.0 above."
 	fi
 	license "BoringSSL" "$v/boringssl/LICENSE"
+	license "OpenScreen" "$stage/openscreen/LICENSE"
+	license "Abseil (OpenScreen)" "$stage/openscreen/third_party/abseil/src/LICENSE"
 	license "libusb $LIBUSB_VERSION (LGPL-2.1, static): see 构建信息.txt and scripts/build.sh" "$work/libusb-$LIBUSB_VERSION/COPYING"
 	license "fmt" "$v/fmtlib/LICENSE.rst"
 	license "Protocol Buffers $PROTOBUF_VERSION" "$pb/LICENSE"
@@ -399,6 +407,7 @@ v=$tree/vendor
 	echo "QuickMirror ADB $ANDROID_TOOLS_VERSION-$build ($what)"
 	echo "源码提交 $commit"
 	echo "依赖来源"
+	echo "  https://android.googlesource.com/platform/external/openscreen/+/$(cat "$stage/openscreen-commit")"
 	echo "  $ANDROID_TOOLS_URL"
 	echo "    SHA-256 $ANDROID_TOOLS_SHA256"
 	echo "  $LIBUSB_URL"
@@ -428,7 +437,12 @@ v=$tree/vendor
 		echo "  $AOSP_DEVELOPMENT/host/windows/usb/api/adb_api.h"
 		echo "    SHA-256 $ADB_API_H_SHA256"
 	fi
-	echo "沿用 android-tools 34.0.4 补丁，未包含 mDNS 自动发现与 fastdeploy。"
+	if [ "$target" = arm64 ] || [ "$target" = x86_64 ]; then
+		echo "mDNS 默认使用系统 Bonjour，可选 OpenScreen。"
+	else
+		echo "mDNS 使用内置 OpenScreen。"
+	fi
+	echo "未包含 fastdeploy。"
 	echo "SHA-256 of $exe: $(sha256 "$prefix/$exe")"
 } >"$prefix/构建信息.txt"
 echo "adb $ANDROID_TOOLS_VERSION-$build is in $prefix"
