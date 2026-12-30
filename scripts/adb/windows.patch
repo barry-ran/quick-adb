@@ -1,0 +1,55 @@
+基于 DIYgod/pinky v2026.1229.7 和 MSYS2 mingw-w64-android-tools，
+适配 37.0.1 的 Windows x86 构建。在已应用 android-tools 补丁后使用。
+只处理头文件冲突、位域布局及格式化依赖。
+
+--- a/vendor/boringssl/include/openssl/target.h
++++ b/vendor/boringssl/include/openssl/target.h
+@@ -84,8 +84,13 @@
+ #define OPENSSL_APPLE
+ #endif
+
++// Unfortunate workaround to avoid symbol conflict with wincrypt.h
++// See https://github.com/openssl/openssl/issues/9981
+ #if defined(_WIN32)
+ #define OPENSSL_WINDOWS
++#undef PKCS7_SIGNER_INFO
++#undef X509_EXTENSIONS
++#undef X509_NAME
+ #endif
+
+ // Trusty and Android baremetal aren't Linux but currently define __linux__.
+--- a/vendor/libziparchive/zip_cd_entry_map.h
++++ b/vendor/libziparchive/zip_cd_entry_map.h
+@@ -72,7 +72,7 @@
+   static constexpr size_t offset_max = (1u << 20) - 1;
+   static constexpr size_t length_max = (1u << 12) - 1;
+   uint32_t name_offset : 20;
+-  uint16_t name_length : 12;
++  uint32_t name_length : 12;
+ };
+
+ static_assert(sizeof(struct ZipStringOffset20) == 4);
+--- a/vendor/adb/sysdeps.h
++++ b/vendor/adb/sysdeps.h
+@@ -158,8 +158,10 @@
+ static inline int unix_write(borrowed_fd fd, const void* buf, size_t len) {
+     return write(fd.get(), buf, len);
+ }
++#ifdef write
+ #undef   write
+ #define  write  ___xxx_write
++#endif
+
+ #undef pwrite
+ #define pwrite ___xxx_pwrite
+--- a/vendor/adb/client/adbusb/windows.cpp
++++ b/vendor/adb/client/adbusb/windows.cpp
+@@ -29,7 +29,7 @@
+ #include <winusb.h>
+
+ #include <stdio.h>
+-#include <format>
++#include <fmt/format.h>
+ #include <iostream>
+ #include <list>
+ #include <memory>
