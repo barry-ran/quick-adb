@@ -340,7 +340,15 @@ elseif(WIN32)
 	target_link_libraries(adb ${ADBWINAPI_LIBRARY}
 		winusb cfgmgr32 setupapi ole32 dbghelp gdi32 user32 iphlpapi
 		ws2_32 userenv bcrypt ntdll advapi32 kernel32)
-	target_link_options(adb PRIVATE -municode -static)
+	# 32 位 ADB 在 64 位 Windows 上使用大地址空间，栈和堆均预留 1 MiB。
+	# 将预留和提交量作为单个参数交给 ld，防止 GCC 按逗号拆分。
+	target_link_options(adb PRIVATE
+		-municode -static
+		-Wl,--large-address-aware,--dynamicbase,--nxcompat,--tsaware
+		-Wl,--major-os-version,6,--minor-os-version,0
+		-Wl,--major-subsystem-version,6,--minor-subsystem-version,0
+		"SHELL:-Xlinker --stack=1048576,4096"
+		"SHELL:-Xlinker --heap=1048576,4096")
 else()
 	# A static executable (musl), which runs on any Linux.
 	target_link_options(adb PRIVATE -static)
