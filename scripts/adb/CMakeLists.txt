@@ -404,6 +404,8 @@ elseif(WIN32)
 		"SHELL:-Xlinker --stack=1048576,4096"
 		"SHELL:-Xlinker --heap=1048576,4096")
 else()
-	# A static executable (musl), which runs on any Linux.
-	target_link_options(adb PRIVATE -static)
+	# pthread 采用系统 glibc 栈策略，第三方依赖和 C++ 运行库仍静态链接。
+	set_target_properties(adb PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	target_link_options(adb PRIVATE -pie -static-libstdc++ -Wl,-z,relro,-z,now,-z,noexecstack)
+	target_link_libraries(adb dl rt)
 endif()

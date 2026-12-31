@@ -23,9 +23,9 @@ expected=376103af28f505d73b3a7fceec21d3c3af549c43
 
 case "$target" in
     windows-x86) triple=i686-pc-windows-gnu ;;
-    linux-x86_64) triple=x86_64-unknown-linux-musl ;;
-    arm64) triple=aarch64-apple-darwin ;;
-    x86_64) triple=x86_64-apple-darwin ;;
+    linux-x86_64) triple=x86_64-unknown-linux-gnu ;;
+    arm64) triple=aarch64-apple-darwin; export MACOSX_DEPLOYMENT_TARGET=11.0 ;;
+    x86_64) triple=x86_64-apple-darwin; export MACOSX_DEPLOYMENT_TARGET=10.14 ;;
     *) echo "不支持的目标 $target" >&2; exit 1 ;;
 esac
 
