@@ -240,22 +240,20 @@ static void wait_service(unique_fd fd, std::string serial, TransportId transport
 
 #if ADB_HOST
 asocket* host_service_to_socket(std::string_view name, std::string_view serial,
-                                TransportId transport_id) {
+                                TransportId transport_id, std::string* error) {
+    unique_fd fd;
     if (name == "track-devices") {
         return create_device_tracker(false);
     } else if (name == "track-devices-l") {
         return create_device_tracker(true);
     } else if (android::base::ConsumePrefix(&name, "wait-for-")) {
         std::string spec(name);
-        unique_fd fd =
-                create_service_thread("wait", std::bind(wait_service, std::placeholders::_1,
-                                                        std::string(serial), transport_id, spec));
-        return create_local_socket(std::move(fd));
+        fd = create_service_thread("wait", std::bind(wait_service, std::placeholders::_1,
+                                                     std::string(serial), transport_id, spec));
     } else if (android::base::ConsumePrefix(&name, "connect:")) {
         std::string host(name);
-        unique_fd fd = create_service_thread(
+        fd = create_service_thread(
                 "connect", std::bind(connect_service, std::placeholders::_1, host));
-        return create_local_socket(std::move(fd));
     } else if (android::base::ConsumePrefix(&name, "pair:")) {
         const char* divider = strchr(name.data(), ':');
         if (!divider) {
@@ -263,10 +261,16 @@ asocket* host_service_to_socket(std::string_view name, std::string_view serial,
         }
         std::string password(name.data(), divider);
         std::string host(divider + 1);
-        unique_fd fd = create_service_thread(
+        fd = create_service_thread(
                 "pair", std::bind(pair_service, std::placeholders::_1, host, password));
-        return create_local_socket(std::move(fd));
+    } else {
+        return nullptr;
     }
-    return nullptr;
+
+    if (fd < 0) {
+        *error = "failed to create host service socket pair";
+        return nullptr;
+    }
+    return create_local_socket(std::move(fd));
 }
 #endif /* ADB_HOST */
