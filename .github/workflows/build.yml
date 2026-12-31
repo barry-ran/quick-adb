@@ -2,7 +2,7 @@ name: QuickMirror ADB 34 三平台构建
 
 on:
   push:
-    branches: [qm-34.0.4]
+    branches: [qm-34.0.4, fix/qm-34.0.4-fdevent-batch]
     tags: ['34.0.4-qm.*']
   pull_request:
     branches: [qm-34.0.4]
@@ -128,10 +128,13 @@ jobs:
           retention-days: 7
 
   smoke:
+    permissions:
+      contents: read
+      actions: read
     name: 验证 ${{ matrix.runner }}
     needs: universal
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -171,6 +174,44 @@ jobs:
             fi
             python3 tests/package_smoke.py package "$GITHUB_SHA"
           fi
+
+      - name: 按与原分支的共同提交取基线包
+        if: github.event_name == 'push' && github.ref_name == 'fix/qm-34.0.4-fdevent-batch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          base=$(gh api "repos/$GH_REPO/compare/qm-34.0.4...$GITHUB_SHA" --jq .merge_base_commit.sha)
+          id=$(gh run list --workflow build.yml --branch qm-34.0.4 --event push --commit "$base" --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$id" && test "$id" != null || exit 1
+          echo "Baseline commit: $base, run: $id"
+          gh run download "$id" -n "build-${{ matrix.package }}" -D original
+          mkdir baseline
+          if [ "$RUNNER_OS" = Windows ]; then
+            python -m zipfile -e original/quick-adb-windows-x86.zip baseline
+          else
+            tar -xzf "original/quick-adb-${{ matrix.package }}.tar.gz" -C baseline
+          fi
+      - name: 验证批量回调与双通道回包
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          py=python3
+          if [ "$RUNNER_OS" = Windows ]; then py=python; fi
+          args=()
+          if [ -d baseline ]; then args=(--baseline baseline --devices 500 --repeat 3); fi
+          "$py" -B tests/host_dispatch.py package "${args[@]}"
+      - name: 保存配对数据
+        if: always() && github.event_name == 'push' && github.ref_name == 'fix/qm-34.0.4-fdevent-batch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dispatch-${{ matrix.runner }}
+          path: dispatch.json
+          if-no-files-found: error
+          retention-days: 7
 
   release:
     name: 发布通过验证的压缩包
