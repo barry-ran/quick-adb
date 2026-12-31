@@ -18,10 +18,13 @@
 
 #include <inttypes.h>
 
+#include <algorithm>
+
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
 #include <android-base/threads.h>
 
+#include "adb_trace.h"
 #include "adb_utils.h"
 #include "fdevent.h"
 #include "fdevent_epoll.h"
@@ -149,7 +152,51 @@ std::optional<std::chrono::milliseconds> fdevent_context::CalculatePollDuration(
     return result;
 }
 
-void fdevent_context::HandleEvents(const std::vector<fdevent_event>& events) {
+void fdevent_context::HandleEvents(const std::vector<ReadyEvent>& events) {
+#if ADB_HOST
+    // Amortize polling across ready sockets, but bound the delay to queued
+    // tasks and new arrivals. Resume after the last fd so low fds cannot monopolize it.
+    constexpr size_t kMaxCallbacks = 32;
+    constexpr auto kDispatchBudget = 1ms;
+    const auto deadline = std::chrono::steady_clock::now() + kDispatchBudget;
+    auto next = std::upper_bound(events.begin(), events.end(), last_dispatched_fd_,
+                                 [](int fd, const ReadyEvent& event) { return fd < event.fd; });
+    size_t dispatched = 0;
+    for (size_t left = events.size(); left && !terminate_loop_; --left) {
+        if (next == events.end()) next = events.begin();
+        const auto& event = *next++;
+
+        // A previous callback could have destroyed this registration and even
+        // reused its descriptor and storage. Resolve the current generation first.
+        auto it = installed_fdevents_.find(event.fd);
+        if (it == installed_fdevents_.end() || it->second.id != event.id) continue;
+        auto* fde = &it->second;
+        if (fdevent_set_.find(fde) == fdevent_set_.end()) continue;
+
+        const auto now = std::chrono::steady_clock::now();
+        unsigned pending = event.events & fde->state;
+        if (event.events & FDE_ERROR) {
+            // Preserve poll's synthetic read for hangup/error detection.
+            pending |= FDE_READ | FDE_ERROR;
+        }
+        if ((event.events & FDE_TIMEOUT) && fde->timeout &&
+            now >= fde->last_active + *fde->timeout) {
+            pending |= FDE_TIMEOUT;
+        }
+        if (!pending) continue;
+
+        last_dispatched_fd_ = event.fd;
+        fde->last_active = now;
+        invoke_fde(fde, pending);
+        // The callback may have destroyed fde.
+        if (++dispatched == kMaxCallbacks || std::chrono::steady_clock::now() >= deadline) {
+            break;
+        }
+    }
+    if (dispatched) {
+        DLOG(FDEVENT) << "host batch: ready=" << events.size() << " dispatched=" << dispatched;
+    }
+#else
     for (const auto& event : events) {
         // Verify the fde is still installed before invoking it.  It could have been unregistered
         // and destroyed inside an earlier event handler.
@@ -158,6 +205,7 @@ void fdevent_context::HandleEvents(const std::vector<fdevent_event>& events) {
             break;
         }
     }
+#endif
     FlushRunQueue();
 }
 
