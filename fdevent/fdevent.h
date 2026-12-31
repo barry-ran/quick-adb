@@ -29,6 +29,7 @@
 #include <optional>
 #include <set>
 #include <variant>
+#include <vector>
 
 #include <android-base/thread_annotations.h>
 
@@ -96,7 +97,17 @@ struct fdevent_context {
 
   protected:
     std::optional<std::chrono::milliseconds> CalculatePollDuration();
-    void HandleEvents(const std::vector<fdevent_event>& events);
+#if ADB_HOST
+    // Sorted by fd, one snapshot per registration. No pointer crosses a callback.
+    struct ReadyEvent {
+        int fd;
+        uint64_t id;
+        unsigned events;
+    };
+#else
+    using ReadyEvent = fdevent_event;
+#endif
+    void HandleEvents(const std::vector<ReadyEvent>& events);
 
   private:
     // Run all pending functions enqueued via Run().
@@ -129,6 +140,9 @@ struct fdevent_context {
     std::map<int, fdevent> installed_fdevents_;
 
   private:
+#if ADB_HOST
+    int last_dispatched_fd_ = -1;
+#endif
     uint64_t fdevent_id_ = 0;
     std::mutex run_queue_mutex_;
     std::deque<std::function<void()>> run_queue_ GUARDED_BY(run_queue_mutex_);
