@@ -161,7 +161,7 @@ unique_fd daemon_service_to_fd(std::string_view name, atransport* transport);
 
 #if ADB_HOST
 asocket* host_service_to_socket(std::string_view name, std::string_view serial,
-                                TransportId transport_id);
+                                TransportId transport_id, std::string* error);
 #endif
 
 #if !ADB_HOST

@@ -264,7 +264,8 @@ static void list_mdns_known_hosts(const unique_fd& fd) {
 }
 
 asocket* host_service_to_socket(std::string_view name, std::string_view serial,
-                                TransportId transport_id) {
+                                TransportId transport_id, std::string* error) {
+    unique_fd fd;
     if (name == "track-devices") {
         return create_device_tracker(SHORT_TEXT);
     } else if (name == "track-devices-l") {
@@ -275,15 +276,12 @@ asocket* host_service_to_socket(std::string_view name, std::string_view serial,
         return create_device_tracker(TEXT_PROTOBUF);
     } else if (android::base::ConsumePrefix(&name, "wait-for-")) {
         std::string spec(name);
-        unique_fd fd =
-                create_service_thread("wait", std::bind(wait_service, std::placeholders::_1,
-                                                        std::string(serial), transport_id, spec));
-        return create_local_socket(std::move(fd));
+        fd = create_service_thread("wait", std::bind(wait_service, std::placeholders::_1,
+                                                     std::string(serial), transport_id, spec));
     } else if (android::base::ConsumePrefix(&name, "connect:")) {
         std::string host(name);
-        unique_fd fd = create_service_thread(
+        fd = create_service_thread(
                 "connect", std::bind(connect_service, std::placeholders::_1, host));
-        return create_local_socket(std::move(fd));
     } else if (android::base::ConsumePrefix(&name, "pair:")) {
         const char* divider = strchr(name.data(), ':');
         if (!divider) {
@@ -291,16 +289,21 @@ asocket* host_service_to_socket(std::string_view name, std::string_view serial,
         }
         std::string password(name.data(), divider);
         std::string host(divider + 1);
-        unique_fd fd = create_service_thread(
+        fd = create_service_thread(
                 "pair", std::bind(pair_service, std::placeholders::_1, host, password));
-        return create_local_socket(std::move(fd));
     } else if (android::base::ConsumePrefix(&name, HostServices::kTrackMdnsServices)) {
         return create_mdns_tracker();
     } else if (android::base::ConsumePrefix(&name, HostServices::kListMdnsKnownHosts)) {
-        unique_fd fd = create_service_thread(
+        fd = create_service_thread(
                 "list-mdns-known-hosts", std::bind(list_mdns_known_hosts, std::placeholders::_1));
-        return create_local_socket(std::move(fd));
+    } else {
+        return nullptr;
     }
-    return nullptr;
+
+    if (fd < 0) {
+        *error = "failed to create host service socket pair";
+        return nullptr;
+    }
+    return create_local_socket(std::move(fd));
 }
 #endif /* ADB_HOST */

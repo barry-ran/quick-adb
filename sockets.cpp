@@ -904,12 +904,14 @@ static int smart_socket_enqueue(asocket* s, apacket::payload_type data) {
         ** and tear down here.
         */
         // TODO: Convert to string_view.
-        s2 = host_service_to_socket(service, serial, transport_id);
+        std::string error;
+        s2 = host_service_to_socket(service, serial, transport_id, &error);
         if (s2 == nullptr) {
-            DLOG(SERVICES) << "SS(" << s->id << "): couldn't create host service '" << service
-                           << "'";
-            std::string msg = std::string("unknown host service '") + std::string(service) + "'";
-            SendFail(s->peer->fd, msg);
+            if (error.empty()) {
+                error = std::string("unknown host service '") + std::string(service) + "'";
+            }
+            DLOG(SERVICES) << "SS(" << s->id << "): " << error;
+            SendFail(s->peer->fd, error);
             goto fail;
         }
 
