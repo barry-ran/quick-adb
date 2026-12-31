@@ -1,4 +1,4 @@
-基于 qm 分支的 Pinky 和 MSYS2 兼容补丁，按 android-tools 34.0.4 的文件布局调整。
+基于 qm-37.0.1 分支的 Pinky 和 MSYS2 兼容补丁，按 android-tools 34.0.4 的文件布局调整。
 
 --- a/vendor/boringssl/include/openssl/base.h
 +++ b/vendor/boringssl/include/openssl/base.h

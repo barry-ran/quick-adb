@@ -1,6 +1,6 @@
 #!/bin/sh
 # 改编自 DIYgod/pinky v2026.1229.7 scripts/adb.sh（Apache-2.0）。
-# 使用 qm-34 当前提交和 android-tools 34.0.4 的基础库。
+# 使用 qm-34.0.4 当前提交和 android-tools 34.0.4 的基础库。
 set -eu
 
 ANDROID_TOOLS_VERSION=34.0.4

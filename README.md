@@ -1,6 +1,6 @@
 # ADB Internals
 
-QuickMirror 的 `qm-34` 分支基于 Google ADB 34.0.4。构建、下载和验证方式见[三平台构建与发布](docs/三平台构建与发布.md)。
+QuickMirror 的 `qm-34.0.4` 分支基于 Google ADB 34.0.4。构建、下载和验证方式见[三平台构建与发布](docs/三平台构建与发布.md)。
 
 If you are new to adb source code, you should start by reading [OVERVIEW.TXT](OVERVIEW.TXT) which describes the three components of adb pipeline.
 
