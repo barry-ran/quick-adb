@@ -123,15 +123,20 @@ windows-x86 | linux-x86_64)
 			install="apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates xz-utils bzip2 make perl golang-go patch cmake ninja-build g++ nasm g++-mingw-w64-i686-posix gcc-mingw-w64-i686-posix binutils-mingw-w64-i686 mingw-w64-i686-dev >/dev/null"
 			;;
 		linux-x86_64)
-			image=alpine:3.22
-			install="apk add -q build-base linux-headers cmake samurai patch xz bzip2 perl go"
+			# 固定 glibc 2.17 的 x86_64 构建环境，避免依赖 runner 上的新 glibc。
+			image=quay.io/pypa/manylinux2014_x86_64@sha256:f81113e126974508e12937930bb5a5bcee46584068c63bad39b0c2f55b9ed302
+			install="cmake --version && ninja --version && g++ --version"
 			;;
 		esac
 		if ! docker info >/dev/null 2>&1; then
 			echo "build.sh: Docker is required for $target" >&2
 			exit 1
 		fi
-		exec docker run --rm --platform linux/amd64 \
+		set --
+		if [ "$target" = linux-x86_64 ]; then
+			set -- -v "$(go env GOROOT):/opt/qm-go:ro" -e GOROOT=/opt/qm-go
+		fi
+		exec docker run --rm --platform linux/amd64 "$@" \
 			-e ADB_IN_CONTAINER=1 -e QM_INSTALL_PACKAGES="$install" -e TARGET="$target" \
 			-e OUT="/out/$(basename "$prefix")" -e OWNER="$(id -u):$(id -g)" \
 			-v "$here/build.sh:/qm/build.sh:ro" -v "$here/adb:/qm/adb:ro" -v "$(dirname "$prefix"):/out" \
@@ -176,9 +181,9 @@ windows-x86)
 	jobs=$(nproc)
 	;;
 linux-x86_64)
-	flags=
+	flags="-DCMAKE_POSITION_INDEPENDENT_CODE=ON -DGO_EXECUTABLE=/opt/qm-go/bin/go"
 	native=1
-	what="Linux x86_64, static (musl)"
+	what="Linux x86_64, glibc, PIE"
 	exe=adb
 	jobs=$(nproc)
 	;;
@@ -196,8 +201,12 @@ linux-x86_64)
 		exit 2
 		;;
 	esac
-	# 两个架构使用相同的最低部署版本。
-	min=12.0
+	# 以 Google 同版本通用包中各切片的部署版本为基线。
+	if [ "$arch" = arm64 ]; then
+		min=11.0
+	else
+		min=10.13
+	fi
 	flags="-DCMAKE_OSX_ARCHITECTURES=$arch -DCMAKE_OSX_DEPLOYMENT_TARGET=$min"
 	native=
 	if [ "$arch" = "$host" ]; then
@@ -241,7 +250,7 @@ echo "Building libusb $LIBUSB_VERSION for $what"
             set -- "$@" --host=i686-w64-mingw32
             ;;
         linux-x86_64)
-            set -- "$@" --disable-udev
+            set -- "$@" --disable-udev --with-pic
             ;;
         *)
             export CC=clang CFLAGS="-O2 -arch $arch" LDFLAGS="-arch $arch"
@@ -339,12 +348,8 @@ windows-x86)
 	;;
 linux-x86_64)
 	strip "$prefix/$exe"
-	# A static executable: no interpreter, no shared libraries.
-	if readelf -l "$prefix/$exe" | grep -q INTERP || readelf -d "$prefix/$exe" 2>/dev/null | grep -q NEEDED; then
-		echo "build.sh: adb is not a static executable:" >&2
-		readelf -d "$prefix/$exe" >&2 || true
-		exit 1
-	fi
+	# 解包检查还会验证 PIE、动态加载器、依赖和所需的 glibc 符号版本。
+	getconf GNU_LIBC_VERSION
 	"$prefix/$exe" version
 	;;
 *)
@@ -361,7 +366,11 @@ linux-x86_64)
 		echo "build.sh: adb is for $got, not $arch" >&2
 		exit 1
 	fi
-	minos=$(otool -l "$prefix/$exe" | awk '/minos/ { print $2; exit }')
+	minos=$(otool -l "$prefix/$exe" | awk '
+		$1 == "cmd" { command = $2 }
+		command == "LC_BUILD_VERSION" && $1 == "minos" { print $2; exit }
+		command == "LC_VERSION_MIN_MACOSX" && $1 == "version" { print $2; exit }
+	')
 	if [ "$minos" != "$min" ]; then
 		echo "build.sh: adb needs macOS $minos, not $min" >&2
 		exit 1
