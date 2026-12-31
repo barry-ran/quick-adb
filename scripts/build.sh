@@ -1,6 +1,6 @@
 #!/bin/sh
 # 改编自 DIYgod/pinky v2026.1229.7 scripts/adb.sh（Apache-2.0）。
-# 改用当前 qm 提交，支持 libadbusb 和 Rust mDNS，依赖包仅提供基础库。
+# 改用当前 qm-37.0.1 提交，支持 libadbusb 和 Rust mDNS，依赖包仅提供基础库。
 set -eu
 
 ANDROID_TOOLS_VERSION=37.0.1
@@ -291,7 +291,7 @@ windows-x86)
 	# (no libwinpthread-1.dll, no libstdc++-6.dll).
 	imports=$(${cross}objdump -p "$prefix/$exe" | sed -n 's/^[[:space:]]*DLL Name: //p' | sort -u)
 	echo "adb.exe imports: $(echo "$imports" | tr '\n' ' ')"
-	# qm 面向 Windows 10 及以上，系统提供 bcryptprimitives.dll。
+	# qm-37.0.1 面向 Windows 10 及以上，系统提供 bcryptprimitives.dll。
 	bad=$(echo "$imports" | grep -v -i -E '^(AdbWinApi|kernel32|user32|advapi32|shell32|ole32|oleaut32|ws2_32|userenv|bcrypt|bcryptprimitives|crypt32|iphlpapi|setupapi|winusb|cfgmgr32|ntdll|dbghelp|gdi32|secur32|msvcrt|ucrtbase)\.dll$|^api-ms-win-' || true)
 	if [ -n "$bad" ]; then
 		echo "build.sh: adb.exe 含有未审核的运行库依赖" >&2

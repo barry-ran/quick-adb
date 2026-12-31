@@ -2,10 +2,10 @@ name: QuickMirror ADB 三平台构建
 
 on:
   push:
-    branches: [qm]
+    branches: [qm-37.0.1]
     tags: ['37.0.1-qm.*']
   pull_request:
-    branches: [qm]
+    branches: [qm-37.0.1]
   workflow_dispatch:
 
 permissions:
