@@ -151,7 +151,10 @@ jobs:
         with:
           name: build-${{ matrix.package }}
           path: dist
-      - name: 验证安装包内的客户端和独立服务端
+      - name: 验证二进制检查能拒绝错误配置
+        if: runner.os == 'Linux'
+        run: python3 -B tests/test_binary_policy.py
+      - name: 校验最终二进制、源码提交与客户端和服务端
         shell: bash
         env:
           PYTHONUTF8: '1'

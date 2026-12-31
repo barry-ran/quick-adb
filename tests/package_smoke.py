@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import time
 
+from binary_policy import check_package
+
 
 def query(port, service):
     with socket.create_connection(("127.0.0.1", port), timeout=8) as connection:
@@ -27,13 +29,8 @@ def check(exe, commit):
     if os.environ.get("GITHUB_REF_TYPE") == "tag":
         build = os.environ["GITHUB_REF_NAME"].removeprefix("37.0.1-")
     version = f"{build}+{commit[:12]}"
-    info = (exe.parent / "构建信息.txt").read_text(encoding="utf-8")
-    if commit not in info or not (exe.parent / "NOTICE.txt").stat().st_size:
-        raise RuntimeError("包内构建信息或许可证不完整")
-    if os.name == "nt":
-        for lib in ("AdbWinApi.dll", "AdbWinUsbApi.dll"):
-            if not (exe.parent / lib).stat().st_size:
-                raise RuntimeError(f"{lib} 为空")
+    if not (exe.parent / "NOTICE.txt").stat().st_size:
+        raise RuntimeError("包内许可证不完整")
 
     with tempfile.TemporaryDirectory() as home, tempfile.TemporaryFile() as log:
         env = os.environ.copy()
@@ -90,4 +87,6 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("commit")
     args = parser.parse_args()
-    check(args.directory.resolve() / ("adb.exe" if os.name == "nt" else "adb"), args.commit)
+    executable = args.directory.resolve() / ("adb.exe" if os.name == "nt" else "adb")
+    check_package(executable, args.commit, "10.14")
+    check(executable, args.commit)

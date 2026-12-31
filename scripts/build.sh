@@ -123,7 +123,7 @@ windows-x86 | linux-x86_64)
 		linux-x86_64)
 			# 固定 glibc 2.17 的 x86_64 构建环境，避免依赖 runner 上的新 glibc。
 			image=quay.io/pypa/manylinux2014_x86_64@sha256:f81113e126974508e12937930bb5a5bcee46584068c63bad39b0c2f55b9ed302
-			install="cmake --version && ninja --version && g++ --version"
+			install="cmake --version && make --version && g++ --version"
 			;;
 		esac
 		if ! docker info >/dev/null 2>&1; then
