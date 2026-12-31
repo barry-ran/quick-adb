@@ -111,6 +111,14 @@ if [ "$target" = windows-x86 ]; then
 	fetch "$AOSP_DEVELOPMENT/host/windows/usb/api/adb_api.h?format=TEXT" "$ADB_API_H_SHA256" "$sources/adb_api.h" 1
 fi
 
+# 在宿主的临时目录处理已经校验的上游文件；不依赖 manylinux 容器的 patch 工具。
+if [ "$target" != windows-x86 ] && [ -z "${ADB_IN_CONTAINER:-}" ]; then
+	socket_src=socket_network_client_unix.cpp
+	tar -xJOf "$sources/android-tools-$ANDROID_TOOLS_VERSION.tar.xz" \
+		"android-tools-$ANDROID_TOOLS_VERSION/vendor/core/libcutils/$socket_src" > "$stage/$socket_src"
+	patch -f -F 0 "$stage/$socket_src" < "$here/adb/posix-connect.patch"
+fi
+
 # 两个交叉平台任务共用 Ubuntu runner，以容器隔离工具链。
 case $target in
 windows-x86 | linux-x86_64)
@@ -230,6 +238,8 @@ if [ "$target" = windows-x86 ]; then
 	patch -d "$tree" -p1 -F 0 -f <"$here/adb/windows.patch"
 	mkdir -p "$work/adbwinapi"
 	cp "$sources/adb_api.h" "$sources/AdbWinApi.def" "$work/adbwinapi/"
+else
+	cp "$stage/socket_network_client_unix.cpp" "$tree/vendor/core/libcutils/"
 fi
 
 # configure and build a CMake project: <source> <build> [flags...]
