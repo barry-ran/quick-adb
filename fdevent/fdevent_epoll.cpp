@@ -73,7 +73,11 @@ static epoll_event calculate_epoll_event(fdevent* fde) {
         result.events |= EPOLLERR;
     }
     result.events |= EPOLLRDHUP;
+#if ADB_HOST
+    result.data.u64 = fde->id;
+#else
     result.data.ptr = fde;
+#endif
     return result;
 }
 
@@ -108,8 +112,12 @@ void fdevent_context_epoll::Set(fdevent* fde, unsigned events) {
 void fdevent_context_epoll::Loop() {
     looper_thread_id_ = android::base::GetThreadId();
 
-    std::vector<fdevent_event> fde_events;
+    std::vector<ReadyEvent> fde_events;
+#if ADB_HOST
+    std::unordered_map<uint64_t, unsigned> event_map;
+#else
     std::unordered_map<fdevent*, fdevent_event*> event_map;
+#endif
     std::vector<epoll_event> epoll_events;
 
     while (true) {
@@ -142,6 +150,29 @@ void fdevent_context_epoll::Loop() {
         fde_events.clear();
         event_map.clear();
 
+#if ADB_HOST
+        // epoll order is unspecified. Key by generation, then use the existing
+        // timeout scan to emit one ordered snapshot per fd, without sorting.
+        for (int i = 0; i < rc; ++i) {
+            const uint64_t id = epoll_events[i].data.u64;
+            event_map[id] |= epoll_events[i].events;
+        }
+        for (const auto& [fd, fde] : installed_fdevents_) {
+            unsigned events = 0;
+            if (auto it = event_map.find(fde.id); it != event_map.end()) {
+                const auto flags = it->second;
+                if (flags & EPOLLIN) events |= FDE_READ;
+                if (flags & EPOLLOUT) events |= FDE_WRITE;
+                if (flags & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) {
+                    events |= FDE_READ | FDE_ERROR;
+                }
+            }
+            if (!events && fde.timeout && fde.last_active + *fde.timeout < post_poll) {
+                events = FDE_TIMEOUT;
+            }
+            if (events) fde_events.push_back({fd, fde.id, events});
+        }
+#else
         for (int i = 0; i < rc; ++i) {
             fdevent* fde = static_cast<fdevent*>(epoll_events[i].data.ptr);
 
@@ -185,6 +216,7 @@ void fdevent_context_epoll::Loop() {
                 }
             }
         }
+#endif
         this->HandleEvents(fde_events);
         fde_events.clear();
     }

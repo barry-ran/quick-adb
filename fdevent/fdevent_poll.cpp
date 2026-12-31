@@ -103,7 +103,7 @@ void fdevent_context_poll::Loop() {
     looper_thread_id_ = android::base::GetThreadId();
 
     std::vector<adb_pollfd> pollfds;
-    std::vector<fdevent_event> poll_events;
+    std::vector<ReadyEvent> poll_events;
 
     while (true) {
         if (terminate_loop_) {
@@ -186,8 +186,13 @@ void fdevent_context_poll::Loop() {
             if (events != 0) {
                 DLOG(FDEVENT) << android::base::StringPrintf("%s got events %x",
                                                              dump_fde(fde).c_str(), events);
+#if ADB_HOST
+                // pollfds follows installed_fdevents_ order. Only dispatch resets the timer.
+                poll_events.push_back({pollfd.fd, fde->id, events});
+#else
                 poll_events.push_back({fde, events});
                 fde->last_active = post_poll;
+#endif
             }
         }
         this->HandleEvents(poll_events);
